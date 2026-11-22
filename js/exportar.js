@@ -73,12 +73,21 @@ function soldarVertices(grupos0) {
     rejilla.get(k).push(p);
     return p;
   };
-  const limpiar = anillo => {
+  // Al fusionar puntos pueden quedar espigas (a → b → a): son aristas de ida y vuelta sin área
+  const sinEspigas = anillo => {
     const r = [];
-    for (const p of anillo.map(canonico)) if (r[r.length - 1] !== p) r.push(p);
-    while (r.length > 1 && r[0] === r[r.length - 1]) r.pop();
+    for (const p of anillo) {
+      if (r.length > 1 && r[r.length - 2] === p) r.pop();
+      else if (r[r.length - 1] !== p) r.push(p);
+    }
+    while (r.length > 2) {
+      if (r[0] === r[r.length - 1] || r[0] === r[r.length - 2]) r.pop();
+      else if (r[1] === r[r.length - 1]) r.shift();
+      else break;
+    }
     return r;
   };
+  const limpiar = anillo => sinEspigas(anillo.map(canonico));
   const grupos = grupos0.map(formas => formas
     .map(f => ({ exterior: limpiar(f.exterior), agujeros: f.agujeros.map(limpiar).filter(a => a.length > 2) }))
     .filter(f => f.exterior.length > 2));
@@ -125,9 +134,11 @@ function soldarVertices(grupos0) {
       }
       [...enArista.values()].sort((a, b) => a.t - b.t).forEach(({ v }) => r.push(v));
     }
-    return r;
+    return sinEspigas(r);
   };
-  return grupos.map(formas => formas.map(f => ({ exterior: insertar(f.exterior), agujeros: f.agujeros.map(insertar) })));
+  return grupos.map(formas => formas
+    .map(f => ({ exterior: insertar(f.exterior), agujeros: f.agujeros.map(insertar).filter(a => a.length > 2) }))
+    .filter(f => f.exterior.length > 2));
 }
 
 // Acumula triángulos (x, y, z planos) para armar sólidos a partir de formas 2D.
@@ -196,7 +207,53 @@ function mallaEscalonada({ fondo: fondo0, paredes: paredes0, piso, alto }, corri
   m.cara(escalon, piso, true);
   m.laterales(paredes, piso, alto);
   m.cara(paredes, alto, true);
-  return m.pos;
+  return coserRendijas(m.pos, piso) ?? m.pos;
+}
+
+// Fondo y paredes se limpian por separado, y las astillas que quedan entre sus bordes (área ínfima)
+// se descartan: eso deja rendijas en el escalón. Se cierran con triángulos; devuelve null si lo
+// que falta no son sólo rendijas a la altura z.
+function coserRendijas(pos, z) {
+  const AREA_MAX = 0.05;   // mm², la misma área que descarta la limpieza de geometria.js
+  const clave = i => `${Math.round(pos[i] * 1000)},${Math.round(pos[i + 1] * 1000)},${Math.round(pos[i + 2] * 1000)}`;
+  const vertices = new Map(), aristas = new Set();
+  for (let t = 0; t < pos.length; t += 9) {
+    const v = [t, t + 3, t + 6].map(i => { const k = clave(i); if (!vertices.has(k)) vertices.set(k, [pos[i], pos[i + 1], pos[i + 2]]); return k; });
+    for (let k = 0; k < 3; k++) aristas.add(`${v[k]}>${v[(k + 1) % 3]}`);
+  }
+  const salen = new Map();   // aristas que faltan (la opuesta de cada arista sin par)
+  for (const e of aristas) {
+    const [a, b] = e.split('>');
+    if (aristas.has(`${b}>${a}`)) continue;
+    if (Math.abs(vertices.get(a)[2] - z) > 1e-6 || Math.abs(vertices.get(b)[2] - z) > 1e-6) return null;
+    if (!salen.has(b)) salen.set(b, []);
+    salen.get(b).push(a);
+  }
+  if (!salen.size) return pos;
+
+  // Encadena las aristas faltantes en lazos simples, separándolos donde un vértice se repite
+  const lazos = [];
+  for (const inicio of salen.keys()) {
+    while (salen.get(inicio).length) {
+      const camino = [inicio];
+      for (;;) {
+        const sig = salen.get(camino[camino.length - 1])?.pop();
+        if (!sig) return null;
+        const i = camino.indexOf(sig);
+        if (i < 0) { camino.push(sig); continue; }
+        lazos.push(camino.splice(i));
+        if (!camino.length) break;
+      }
+    }
+  }
+  const extra = [];
+  for (const lazo of lazos) {
+    if (lazo.length < 3) return null;
+    const p = lazo.map(k => vertices.get(k));
+    if (Math.abs(areaFirmada(p)) > AREA_MAX) return null;
+    for (let i = 1; i + 1 < p.length; i++) extra.push(...p[0], ...p[i], ...p[i + 1]);
+  }
+  return pos.concat(extra);
 }
 
 // Alternativa: dos cuerpos cerrados (fondo y paredes) que se solapan; el slicer los une al laminar
