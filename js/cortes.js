@@ -6,6 +6,8 @@ import { unirFormas, restarFormas, intersectarFormas, desplazarFormas, trasladar
 const MARGEN = 5;          // mm libres por lado en la cama (falda / brim)
 const PROF_MAX = 7;        // mm, lo máximo que sobresale un macho
 const CRUCE_MIN = 2.5;     // mm, cruces más cortos (roces) no llevan encastre
+const SEGUIR = PROF_MAX + 2; // mm que el material debe seguir a cada lado del corte para alojar el encastre
+const PENALIDAD = 40;      // costo extra (en mm de material) de un roce o de un corte en una punta
 
 const rect = (x0, y0, x1, y1) => ({ exterior: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], agujeros: [] });
 const limitar = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -44,23 +46,60 @@ function elegirCortes(formas, eje, min, max, util, sentido) {
   let n = 2;
   while ((n - 1) * paso + util < largo) n++;
   const inicio = sentido > 0 ? min : max;
-  const cortes = [];
-  let previo = 0;                   // distancia recorrida desde `inicio`
-  for (let k = 1; k < n; k++) {
-    const hasta = previo + paso;
-    const desde = Math.max(previo + 15, largo - ((n - k - 1) * paso + util));
-    const ideal = (k * largo) / n;
-    let mejor = hasta, mejorCosto = Infinity;
-    for (let d = desde; d <= hasta; d += 0.5) {
-      const c = inicio + sentido * d + 1e-4;
-      let costo = 0.05 * Math.abs(d - ideal);
-      for (const [a, b] of cruces(formas, eje, c)) costo += (b - a) + (b - a < CRUCE_MIN ? 40 : 0);
-      if (costo < mejorCosto) { mejorCosto = costo; mejor = d; }
+  const memo = new Map();
+  const crucesEn = c => {
+    const k = Math.round(c * 100);
+    if (!memo.has(k)) memo.set(k, cruces(formas, eje, c));
+    return memo.get(k);
+  };
+  // ¿Hay material a `dist` mm de la línea, frente al tramo [a, b]? (con margen para trazos inclinados hasta 45°)
+  const sigue = (c, a, b, dist) => crucesEn(c + dist).some(([p, q]) => q > a - dist && p < b + dist);
+  // Costo del material que cruza la línea a distancia d de `inicio` (memorizado por posición de la grilla)
+  const PASO_GRILLA = 0.5;
+  const material = new Map();
+  const costoMaterial = i => {
+    if (!material.has(i)) {
+      const c = inicio + sentido * i * PASO_GRILLA + 1e-4;
+      let costo = 0;
+      for (const [a, b] of crucesEn(c)) {
+        costo += b - a;
+        // Roce tangencial, o punta de un trazo: de un lado queda un pedacito donde no entra el encastre
+        if (b - a < CRUCE_MIN || !sigue(c, a, b, SEGUIR) || !sigue(c, a, b, -SEGUIR)) costo += PENALIDAD;
+      }
+      material.set(i, costo);
     }
-    cortes.push(inicio + sentido * mejor + 1e-4);
-    previo = mejor;
+    return material.get(i);
+  };
+
+  // Todos los cortes a la vez (programación dinámica sobre una grilla de 0,5 mm): elegirlos uno por uno
+  // puede dejar al siguiente sin otra opción que una punta. Restricciones: cada pieza con machos
+  // ocupa a lo sumo `paso`, la última a lo sumo `util`, y ninguna mide menos de 15 mm.
+  const N = Math.floor(largo / PASO_GRILLA);
+  const iMin = Math.ceil(15 / PASO_GRILLA), iPaso = Math.floor(paso / PASO_GRILLA);
+  const costoCorte = (i, k) => costoMaterial(i) + 0.05 * Math.abs(i * PASO_GRILLA - (k * largo) / n);
+  let dp = new Float64Array(N + 1).fill(Infinity);
+  const padres = [];
+  for (let i = iMin; i <= Math.min(iPaso, N); i++) dp[i] = costoCorte(i, 1);
+  for (let k = 2; k < n; k++) {
+    const sig = new Float64Array(N + 1).fill(Infinity), padre = new Int32Array(N + 1).fill(-1);
+    for (let i = 0; i <= N; i++) {
+      let mejor = Infinity, jm = -1;
+      for (let j = Math.max(0, i - iPaso); j <= i - iMin; j++) if (dp[j] < mejor) { mejor = dp[j]; jm = j; }
+      if (jm >= 0) { sig[i] = mejor + costoCorte(i, k); padre[i] = jm; }
+    }
+    padres.push(padre);
+    dp = sig;
   }
-  return cortes;
+  // El último corte tiene que dejar una pieza final que entre en la cama
+  let fin = -1;
+  for (let i = 0; i <= N; i++) if (largo - i * PASO_GRILLA <= util && (fin < 0 || dp[i] < dp[fin])) fin = i;
+  if (fin < 0 || !Number.isFinite(dp[fin])) {
+    // Sin solución en la grilla (no debería pasar): cortes parejos
+    return Array.from({ length: n - 1 }, (_, k) => inicio + sentido * ((k + 1) * largo) / n + 1e-4);
+  }
+  const indices = [fin];
+  for (let k = padres.length - 1; k >= 0; k--) indices.unshift(padres[k][indices[0]]);
+  return indices.map(i => inicio + sentido * i * PASO_GRILLA + 1e-4);
 }
 
 // Cola de milano en cada cruce del corte. `sentido` indica hacia dónde sobresale el macho.
