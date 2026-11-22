@@ -12,8 +12,9 @@ Corre entero en el navegador: no hay backend ni build, sólo archivos estáticos
   - Texto con 22 tipografías de Google Fonts, o logo SVG: las formas con relleno se tratan como letras
     y los trazos son directamente el recorrido del neón.
   - Varias líneas, alineación e interlineado.
-  - Dos modos de recorrido:
-    - **Contorno:** doble contorno; la letra queda hueca.
+  - Tres modos de recorrido:
+    - **Contorno doble:** el neón sigue el borde; la letra queda hueca.
+    - **Contorno simple:** una sola pared rodea la letra, que es la ranura del neón.
     - **Centro:** un solo neón por el medio de cada trazo, a partir de un esqueleto del trazo.
 - **Canal:** ancho de ranura, paredes, fondo y altura configurables, con presets de neón 6×12, 8×16 y 10×20 mm.
 - **Uniones:** puentes automáticos (mínimos) entre las partes sueltas para imprimir en una sola pieza, editables con el mouse.

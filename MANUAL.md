@@ -58,9 +58,12 @@ Cada trazo del cartel es un canal con:
 - dos **paredes** laterales,
 - una **ranura** en el medio donde se encastra el neón flex.
 
-### Los dos modos de recorrido del neón
-- **Contorno:** el neón sigue el borde de cada letra. El canal se centra sobre ese borde, así que la letra queda
-  **hueca, delineada por dentro y por fuera** ("doble contorno"). Ideal para letras gruesas o de bloque.
+### Los tres modos de recorrido del neón
+- **Contorno doble:** el neón sigue el borde de cada letra. El canal se centra sobre ese borde, así que la letra queda
+  **hueca, delineada por dentro y por fuera**. Ideal para letras gruesas o de bloque.
+- **Contorno simple:** una sola pared rodea la letra y **la ranura tiene la forma de la letra**, con el neón por el medio.
+  Ideal si el trazo mide cerca del ancho del neón. Donde el trazo es más fino, la ranura se ensancha para que el neón
+  entre. Donde es más grueso, el neón queda con juego.
 - **Centro:** un solo neón por el medio de cada trazo (como el neón de vidrio clásico). Ideal para manuscritas o trazos finos.
 
 ### Medidas
@@ -78,7 +81,7 @@ Qué se escribe o dibuja.
 - **Texto / Logo SVG:**
   - **Texto:** se escribe en el cuadro. Admite varias líneas, con `Enter` para cortar.
   - **Logo SVG:** elegí o soltá un archivo `.svg`. Se leen dos tipos de elementos:
-    - **Formas con relleno:** se tratan como letras, con el modo Contorno o Centro.
+    - **Formas con relleno:** se tratan como letras, con el modo de recorrido elegido.
     - **Trazos (líneas sin relleno):** la línea del trazo es directamente el recorrido del neón y el canal se centra
       sobre ella, sea abierta o cerrada. Es la forma más directa de dibujar un neón.
     - **Lo que se ignora:** el grosor del trazo y los guiones (`stroke-dasharray`); un trazo punteado sale continuo.
@@ -89,8 +92,8 @@ Qué se escribe o dibuja.
 - **Tipografía:** 22 fuentes de Google Fonts, primero las manuscritas y después las de bloque.
   Se elige de la lista, que muestra cada una con su estilo, o con las flechas ↑↓ sobre el selector.
 - **Alineación e Interlineado:** para textos de varias líneas (el interlineado va de 0,70 a 1,80).
-- **Recorrido del neón:** Contorno o Centro (ver arriba).
-- **Unir letras que se superponen:** sólo en modo Contorno. En las manuscritas las letras se tocan.
+- **Recorrido del neón:** Contorno doble, Contorno simple o Centro (ver arriba).
+- **Unir letras que se superponen:** sólo en modo Contorno doble. En las manuscritas las letras se tocan.
   - **Activado:** se unen y el neón recorre sólo el borde exterior del conjunto.
   - **Desactivado:** cada letra tiene su propio contorno, aunque se crucen.
 - **Ancho del cartel:** de 50 a 2000 mm.
@@ -194,7 +197,10 @@ Si el cartel no entra en la impresora, se divide en **columnas y filas** con **e
 - **Ver piezas separadas:** aleja las piezas 30 mm entre sí para verlas mejor.
 
 **Cómo corta:**
-- Cada corte va **donde cruza menos material**, evitando los roces tangenciales.
+- Cada corte va **donde cruza menos material**, evitando los roces tangenciales y las **puntas** de los trazos:
+  el material tiene que seguir al menos 9 mm a cada lado del corte, para que entre la cola de milano.
+- Los cortes de un mismo eje se eligen **todos juntos**, buscando el mejor conjunto, para que un corte no deje
+  al siguiente sin otra opción que una punta.
 - En cada cruce lleva una cola de milano: **macho** en la pieza de la izquierda o de arriba, **hembra** en la vecina.
 - El encastre atraviesa fondo y paredes.
 

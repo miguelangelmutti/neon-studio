@@ -166,11 +166,12 @@ function pintarControles() {
   ui.interlineado.value = estado.interlineado;
   ui.outInterlineado.textContent = Number(estado.interlineado).toFixed(2);
   ui.modo.value = estado.modo;
-  ui.ayudaModo.textContent = estado.modo === 'centro'
-    ? 'Ideal para tipografías manuscritas o de trazo fino.'
-    : 'Ideal para letras gruesas o de bloque.';
+  ui.ayudaModo.textContent = {
+    centro: 'Ideal para tipografías manuscritas o de trazo fino.',
+    simple: 'Una sola pared rodea la letra. Ideal si el trazo mide cerca del ancho del neón.',
+  }[estado.modo] ?? 'Ideal para letras gruesas o de bloque.';
   ui.cortar.checked = estado.cortar;
-  ui.cortar.disabled = estado.modo === 'centro';   // en "Centro" no hay bordes que unir
+  ui.cortar.disabled = estado.modo !== 'contorno';   // en los otros modos no hay bordes que unir
   ui.cortar.closest('.check').style.opacity = ui.cortar.disabled ? 0.45 : '';
   ui.anchoRango.value = estado.ancho;
   ui.ancho.value = estado.ancho;

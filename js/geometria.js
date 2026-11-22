@@ -138,6 +138,15 @@ function franja(neones, mm) {
   return arbol;
 }
 
+// Agranda formas cerradas `mm` hacia afuera, con esquinas redondeadas
+function ensanchar(caminos, mm) {
+  const co = new C.ClipperOffset(2, 0.1 * ESCALA);
+  co.AddPaths(caminos, C.JoinType.jtRound, C.EndType.etClosedPolygon);
+  const arbol = new C.PolyTree();
+  co.Execute(arbol, mm * ESCALA);
+  return arbol;
+}
+
 function restar(a, b, preservar = false) {
   const cpr = new C.Clipper();
   cpr.PreserveCollinear = preservar;
@@ -402,7 +411,7 @@ function recorridoCentro(formas, limites, anchoNeon) {
  * El cuerpo del cartel es un canal en U que sigue el recorrido del neón:
  * un piso del ancho del canal y dos paredes que dejan una ranura para el neón.
  * @param grupos  anillos por glifo/forma (unidades arbitrarias, y hacia arriba)
- * @param opciones { anchoMm, modo: 'contorno'|'centro', cortarSuperposiciones, anchoNeon, pared,
+ * @param opciones { anchoMm, modo: 'contorno'|'simple'|'centro', cortarSuperposiciones, anchoNeon, pared,
  *                   trazos: [{puntos, cerrado}] recorridos de neón ya dados (trazos de un SVG), mismas unidades }
  * @returns { formasPiso, formasParedes, neones:[{puntos,cerrado}], ancho, alto } en mm, centrado en el origen
  */
@@ -432,7 +441,7 @@ export function construirModelo(grupos, opciones) {
   let neones;
   if (!formasTexto.length) {
     neones = [];
-  } else if (modo === 'centro') {
+  } else if (modo === 'centro' || modo === 'simple') {
     neones = recorridoCentro(formasTexto, limites, anchoNeon);
   } else {
     // El neón sigue el borde de la letra y el canal se centra sobre él: la letra queda
@@ -459,9 +468,13 @@ export function construirModelo(grupos, opciones) {
   }
 
   // Canal: piso = franja exterior; paredes = franja exterior menos la ranura del neón
-  const arbolExterior = franja(neones, semiCanal);
+  // En contorno simple la ranura es la letra entera (nunca más angosta que el neón) y una sola pared la rodea
+  const arbolRanura = modo === 'simple'
+    ? unir([...caminosDeArbol(arbolTexto), ...caminosDeArbol(franja(neones, anchoNeon / 2))])
+    : franja(neones, anchoNeon / 2);
+  const arbolExterior = modo === 'simple' ? ensanchar(caminosDeArbol(arbolRanura), pared) : franja(neones, semiCanal);
   const formasPiso = arbolAFormas(arbolExterior);
-  const formasParedes = arbolAFormas(restar(caminosDeArbol(arbolExterior), caminosDeArbol(franja(neones, anchoNeon / 2))));
+  const formasParedes = arbolAFormas(restar(caminosDeArbol(arbolExterior), caminosDeArbol(arbolRanura)));
   // Cuerpo del neón (sólo para la vista): la ranura con 0,1 mm de holgura por lado
   const formasNeon = arbolAFormas(franja(neones, Math.max(anchoNeon / 2 - 0.1, 0.5)));
 
