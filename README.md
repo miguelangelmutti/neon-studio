@@ -16,6 +16,10 @@ Corre entero en el navegador: no hay backend ni build, sólo archivos estáticos
     - **Contorno doble:** el neón sigue el borde; la letra queda hueca.
     - **Contorno simple:** una sola pared rodea la letra, que es la ranura del neón.
     - **Centro:** un solo neón por el medio de cada trazo, a partir de un esqueleto del trazo.
+- **Dibujo:** el recorrido del neón a mano, en mm reales, sobre una imagen para calcar.
+  - Herramientas B-curva, Pluma, Forma (nodos), figuras, Medir y Selección (mover, escalar, girar).
+  - La imagen se lleva a tamaño real midiendo una distancia conocida.
+  - Lista de trazos con ocultar, bloquear y borrar, y las líneas de un SVG se pueden pasar al dibujo para retocarlas.
 - **Canal:** ancho de ranura, paredes, fondo y altura configurables, con presets de neón 6×12, 8×16 y 10×20 mm.
 - **Uniones:** puentes automáticos (mínimos) entre las partes sueltas para imprimir en una sola pieza, editables con el mouse.
 - **Orificios:** agujeros para pasar los cables, colocados con el mouse o al inicio de cada tira.
@@ -54,6 +58,8 @@ js/
   main.js         Estado, controles, historial, edición con el mouse y orquestación
   geometria.js    Texto/SVG → contornos; canal en U (Clipper); esqueleto para el modo Centro
   escena.js       Visor three.js: extrusión, piezas, cotas, marcadores y previas
+  dibujo.js       Editor 2D de la sección Dibujo: herramientas, imagen para calcar, medir y selección
+  curvas.js       B-spline y Bézier del dibujo: figuras, muestreo, nodos y transformaciones
   uniones.js      Puentes automáticos entre piezas (árbol de expansión mínima) y edición manual
   orificios.js    Agujeros para cables: punto más cercano del recorrido e inicios de tira
   anclajes.js     Orejitas de anclaje: borde más cercano, normal y forma
@@ -64,7 +70,8 @@ js/
 ### Cómo se arma el modelo
 
 1. **Contornos:** opentype.js convierte el texto en contornos; los SVG se leen con el SVGLoader de three.js
-   (los rellenos como contornos y los trazos como recorridos de neón ya dados).
+   (los rellenos como contornos y los trazos como recorridos de neón ya dados). Los trazos de la sección Dibujo
+   se suman como recorridos ya en mm, sin escalar.
 2. **Recorrido del neón:**
    - **Contorno:** el propio borde de cada letra.
    - **Centro:** el esqueleto del trazo (Zhang-Suen), simplificado y suavizado.

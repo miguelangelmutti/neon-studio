@@ -32,6 +32,7 @@
   <div class="app">
     <nav class="secciones" aria-label="Secciones">
       <button class="seccion activa" data-seccion="diseno"><span>✎</span>Diseño</button>
+      <button class="seccion" data-seccion="dibujo"><span>✐</span>Dibujo</button>
       <button class="seccion" data-seccion="canal"><span>▭</span>Canal</button>
       <button class="seccion" data-seccion="uniones"><span>⛓</span>Uniones</button>
       <button class="seccion" data-seccion="orificios"><span>◉</span>Orificios</button>
@@ -118,6 +119,86 @@
           <input id="in-aristas" type="checkbox">
           <span>Marcar aristas</span>
         </label>
+      </div>
+    </aside>
+
+    <aside class="panel" id="panel-dibujo" hidden>
+      <h2>Dibujo</h2>
+      <p class="ayuda-panel">Dibujá a mano el recorrido del neón, en milímetros reales. Los trazos se suman al texto
+        o al SVG del Diseño; para un cartel sólo dibujado, dejá el texto vacío.</p>
+
+      <div class="campo">
+        <span id="nombre-herramienta"></span>
+        <p class="ayuda ayuda-herramienta" id="ayuda-herramienta"></p>
+      </div>
+
+      <div class="fila" id="opciones-figura">
+        <label class="campo">
+          <span>Radio de esquinas</span>
+          <span class="numero"><input id="in-radio-esquina" type="number" min="0" max="500" step="1" value="0" aria-label="Radio de las esquinas del rectángulo"><span>mm</span></span>
+        </label>
+        <label class="campo">
+          <span>Lados del polígono</span>
+          <span class="numero"><input id="in-lados" type="number" min="3" max="24" step="1" value="6" aria-label="Lados del polígono"></span>
+        </label>
+      </div>
+
+      <h3>Imagen para calcar</h3>
+      <label class="soltar" id="zona-imagen">
+        <input id="in-imagen" type="file" accept="image/*" hidden>
+        <strong>Elegí o soltá una imagen</strong>
+        <small id="imagen-nombre">Foto o logo (PNG, JPG, SVG…) para dibujar encima</small>
+      </label>
+      <fieldset id="controles-imagen" class="grupo-controles" hidden>
+        <label class="campo">
+          <span>Opacidad <output id="out-opacidad"></output></span>
+          <input id="in-opacidad" type="range" min="0.05" max="1" step="0.05">
+        </label>
+        <div class="campo">
+          <span>Ancho de la imagen</span>
+          <span class="numero"><input id="in-ancho-imagen" type="number" min="1" max="5000" step="0.1" aria-label="Ancho de la imagen en milímetros"><span>mm</span></span>
+        </div>
+        <div class="calibrar" id="calibrar">
+          <small class="ayuda-chica">Para llevarla a tamaño real: medí con <b>Medir</b> algo cuya medida conozcas y escribí cuánto mide de verdad.</small>
+          <div class="fila-calibrar">
+            <span class="numero"><input id="in-medida-real" type="number" min="0.1" step="0.1" aria-label="Medida real en milímetros" placeholder="Medida real"><span>mm</span></span>
+            <button id="btn-calibrar" class="btn-texto">Escalar imagen</button>
+          </div>
+        </div>
+        <div class="fila">
+          <label class="check"><input id="in-fijar-imagen" type="checkbox"><span>Fijar</span></label>
+          <label class="check"><input id="in-ocultar-imagen" type="checkbox"><span>Ocultar</span></label>
+        </div>
+        <button id="btn-quitar-imagen" class="btn-texto">Quitar imagen</button>
+      </fieldset>
+
+      <div class="resumen" id="resumen-medida" hidden></div>
+
+      <p class="ayuda" id="ayuda-texto-dibujo" hidden></p>
+
+      <div id="grupo-svg-dibujo" hidden>
+        <button id="btn-svg-a-dibujo" class="btn-texto">Pasar las líneas del SVG al dibujo</button>
+        <p class="ayuda" id="ayuda-svg-dibujo"></p>
+      </div>
+
+      <h3>Trazos</h3>
+      <div class="fila-calibrar fila-nodos">
+        <label class="campo">
+          <span>Nodos en las curvas</span>
+          <select id="in-densidad-nodos">
+            <option value="0">Sólo los del archivo</option>
+            <option value="20">Uno cada 20 mm</option>
+            <option value="10" selected>Uno cada 10 mm</option>
+            <option value="5">Uno cada 5 mm</option>
+          </select>
+        </label>
+        <button id="btn-mas-nodos" class="btn-texto" title="Agrega nodos a los trazos elegidos sin cambiar su forma">Agregar a lo elegido</button>
+      </div>
+      <p class="ayuda">Se aplica al pasar las líneas de un SVG al dibujo. Las rectas quedan sólo con sus extremos.</p>
+      <ul class="lista-trazos" id="lista-trazos"></ul>
+      <div class="resumen">
+        <span id="resumen-trazos"></span>
+        <button id="btn-borrar-trazos" class="btn-texto">Borrar todos</button>
       </div>
     </aside>
 
@@ -335,9 +416,26 @@
 
     <main class="visor">
       <div id="lienzo"></div>
+      <canvas id="lienzo-dibujo" hidden></canvas>
+      <div class="herramientas" id="herramientas" role="toolbar" aria-label="Herramientas de dibujo" hidden>
+        <button data-h="objeto" title="Selección (A)" aria-label="Selección">↖</button>
+        <button data-h="forma" title="Forma: editar nodos (F)" aria-label="Forma">◇</button>
+        <hr>
+        <button data-h="bspline" title="B-curva (B)" aria-label="B-curva">∿</button>
+        <button data-h="pluma" title="Pluma (P)" aria-label="Pluma">✒</button>
+        <hr>
+        <button data-h="linea" title="Línea (L)" aria-label="Línea">╱</button>
+        <button data-h="rect" title="Rectángulo (R)" aria-label="Rectángulo">▭</button>
+        <button data-h="circulo" title="Círculo (C)" aria-label="Círculo">◯</button>
+        <button data-h="poligono" title="Polígono (G)" aria-label="Polígono">⬡</button>
+        <hr>
+        <button data-h="medir" title="Medir (M)" aria-label="Medir">⟷</button>
+        <button data-h="imagen" title="Mover la imagen (I)" aria-label="Imagen">▣</button>
+        <button data-h="mano" title="Mano: mover la vista (H o barra espaciadora)" aria-label="Mano">✋</button>
+      </div>
       <div class="medidas" id="medidas" hidden></div>
       <div class="aviso" id="aviso" hidden></div>
-      <div class="ayuda-visor">Izq: rotar · Der: mover · Rueda: zoom</div>
+      <div class="ayuda-visor" id="ayuda-visor">Izq: rotar · Der: mover · Rueda: zoom</div>
     </main>
   </div>
 

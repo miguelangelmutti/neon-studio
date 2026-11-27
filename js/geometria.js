@@ -106,11 +106,33 @@ export function svgADiseno(textoSvg) {
         const [a, b] = [puntos[0], puntos[puntos.length - 1]];
         const cerrado = sub.autoClose || Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
         if (cerrado && puntos.length > 2 && Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6) puntos.pop();
-        trazos.push({ puntos, cerrado });
+        trazos.push({ puntos, cerrado, segmentos: segmentosDe(sub) });
       }
     }
   }
   return { grupos, trazos };
+}
+
+// Curvas originales de un subpath del SVG como tramos Bézier cúbicos [p0, c1, c2, p1] (y hacia arriba).
+// Sirven para pasar las líneas del SVG a la sección Dibujo con sus nodos exactos. Las rectas
+// llevan los tiradores sobre sus extremos; los arcos y otras curvas se aproximan con rectas.
+function segmentosDe(sub) {
+  const v = p => [p.x, -p.y];
+  const segs = [];
+  for (const c of sub.curves) {
+    if (c.isLineCurve) segs.push([v(c.v1), v(c.v1), v(c.v2), v(c.v2)]);
+    else if (c.isCubicBezierCurve) segs.push([v(c.v0), v(c.v1), v(c.v2), v(c.v3)]);
+    else if (c.isQuadraticBezierCurve) {
+      const [p0, q, p1] = [v(c.v0), v(c.v1), v(c.v2)];
+      segs.push([p0, [p0[0] + 2 / 3 * (q[0] - p0[0]), p0[1] + 2 / 3 * (q[1] - p0[1])],
+        [p1[0] + 2 / 3 * (q[0] - p1[0]), p1[1] + 2 / 3 * (q[1] - p1[1])], p1]);
+    } else {
+      const pts = c.getPoints(PASOS_CURVA).map(v);
+      for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1], pts[i - 1], pts[i], pts[i]]);
+    }
+  }
+  // Sin tramos de largo nulo (p. ej. "M x y L x y" o el cierre que repite el primer punto)
+  return segs.filter(([a, , , b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-6);
 }
 
 // ---------- Clipper helpers ----------
@@ -415,18 +437,24 @@ function recorridoCentro(formas, limites, anchoNeon) {
  *                   trazos: [{puntos, cerrado}] recorridos de neón ya dados (trazos de un SVG), mismas unidades }
  * @returns { formasPiso, formasParedes, neones:[{puntos,cerrado}], ancho, alto } en mm, centrado en el origen
  */
+// opciones.trazos: líneas del SVG (en sus unidades; se escalan con el resto del diseño).
+//   usarTrazos = false: siguen contando para la escala y el centrado, pero no generan neón
+//   (cuando ya se pasaron a la sección Dibujo).
+// opciones.dibujo: trazos de la sección Dibujo, ya en mm del cartel; no cambian la escala.
 export function construirModelo(grupos, opciones) {
-  const { anchoMm = 600, modo = 'contorno', cortarSuperposiciones = true, anchoNeon = 6, pared = 2, trazos = [] } = opciones;
+  const { anchoMm = 600, modo = 'contorno', cortarSuperposiciones = true, anchoNeon = 6, pared = 2, trazos = [],
+    usarTrazos = true, dibujo = [] } = opciones;
   const semiCanal = anchoNeon / 2 + pared;
-  if (!grupos.length && !trazos.length) return null;
+  if (!grupos.length && !trazos.length && !dibujo.length) return null;
 
-  // El ancho pedido es el del dibujo: formas rellenas y líneas centrales de los trazos
+  // El ancho pedido es el del diseño: formas rellenas y líneas centrales de los trazos
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const puntosDibujo = [...grupos.flat(), ...trazos.map(t => t.puntos)];
-  for (const a of puntosDibujo) for (const [x, y] of a) {
+  const puntosDiseno = [...grupos.flat(), ...trazos.map(t => t.puntos)];
+  for (const a of puntosDiseno) for (const [x, y] of a) {
     if (x < minX) minX = x; if (x > maxX) maxX = x;
     if (y < minY) minY = y; if (y > maxY) maxY = y;
   }
+  if (!isFinite(minX)) minX = maxX = minY = maxY = 0;   // sólo hay dibujo
   const s = anchoMm / (maxX - minX || 1);
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
   const caminosGrupo = grupos.map(g => g.map(a => aClipper(a.map(([x, y]) => [(x - cx) * s, (y - cy) * s]))));
@@ -455,16 +483,23 @@ export function construirModelo(grupos, opciones) {
   // Trazos del SVG: la línea del trazo es el recorrido del neón. Se descartan los puntos sueltos
   // (trazos de largo casi nulo, como "M x y L x y") y los lazos cerrados más chicos que dos anchos
   // de canal (p. ej. un circulito): el canal los taparía y el neón no puede curvarse tanto.
-  for (const t of trazos) {
-    let puntos = t.puntos.map(([x, y]) => [(x - cx) * s, (y - cy) * s]);
-    puntos = t.cerrado ? rdp(puntos.concat([puntos[0]]), 0.05).slice(0, -1) : rdp(puntos, 0.05);
-    if (puntos.length < 2 || largo(puntos, t.cerrado) <= anchoNeon) continue;
-    if (t.cerrado) {
+  // Lo mismo vale para los trazos de la sección Dibujo, que ya vienen en mm.
+  const comoNeon = (puntos0, cerrado) => {
+    const puntos = cerrado ? rdp(puntos0.concat([puntos0[0]]), 0.05).slice(0, -1) : rdp(puntos0, 0.05);
+    if (puntos.length < 2 || largo(puntos, cerrado) <= anchoNeon) return null;
+    if (cerrado) {
       const xs = puntos.map(p => p[0]), ys = puntos.map(p => p[1]);
       const tam = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-      if (tam < 4 * semiCanal) continue;
+      if (tam < 4 * semiCanal) return null;
     }
-    neones.push({ puntos, cerrado: t.cerrado && puntos.length > 2 });
+    return { puntos, cerrado: cerrado && puntos.length > 2 };
+  };
+  const neonesTexto = [...neones];   // los del texto o de las formas rellenas, antes de sumar líneas
+  const neonesSvg = trazos.map(t => comoNeon(t.puntos.map(([x, y]) => [(x - cx) * s, (y - cy) * s]), t.cerrado)).filter(Boolean);
+  if (usarTrazos) neones.push(...neonesSvg);
+  for (const t of dibujo) {
+    const n = t.puntos.length ? comoNeon(t.puntos, t.cerrado) : null;
+    if (n) neones.push(n);
   }
 
   // Canal: piso = franja exterior; paredes = franja exterior menos la ranura del neón
@@ -483,7 +518,9 @@ export function construirModelo(grupos, opciones) {
     if (x < bMinX) bMinX = x; if (x > bMaxX) bMaxX = x;
     if (y < bMinY) bMinY = y; if (y > bMaxY) bMaxY = y;
   }
-  return { formasTexto, formasPiso, formasParedes, formasNeon, neones, ancho: bMaxX - bMinX, alto: bMaxY - bMinY };
+  return { formasTexto, formasPiso, formasParedes, formasNeon, neones, neonesTexto, neonesSvg,
+    escala: { s, cx, cy },   // unidades del texto/SVG → mm: ((x - cx)·s, (y - cy)·s)
+    ancho: bMaxX - bMinX, alto: bMaxY - bMinY };
 }
 
 // ---------- Utilidades para exportar ----------

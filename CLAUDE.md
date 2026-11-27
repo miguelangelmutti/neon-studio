@@ -38,7 +38,7 @@ con el mouse y la regeneración. El resto de los módulos son funciones puras de
    (el historial guarda snapshots JSON de `estado` con debounce de 400 ms, hasta 100; deshacer y rehacer reemplazan
    el `estado` entero).
 2. `regenerar()`:
-   - Pasa de texto (opentype) o SVG (SVGLoader) a `grupos`/`trazos`.
+   - Pasa de texto (opentype) o SVG (SVGLoader) a `grupos`/`trazos`, más los trazos de la sección Dibujo.
    - `construirModelo()` (`geometria.js`) devuelve `{ formasTexto, formasPiso, formasParedes, formasNeon, neones, ancho, alto }`.
      El resultado se cachea con `claveDiseno()`; si agregás opciones que afectan al modelo, sumalas a esa clave.
    - `calcularUniones()` (`uniones.js`) arma un árbol de expansión mínima entre las piezas sueltas, más las ediciones
@@ -69,6 +69,28 @@ con el mouse y la regeneración. El resto de los módulos son funciones puras de
   ambos `recorridoCentro`.
 - Las coordenadas que edita el usuario (uniones agregadas o quitadas, orificios, anclajes) se guardan en `estado`
   **normalizadas por el ancho del cartel** (mm / `estado.ancho`), para que acompañen al diseño cuando cambia de tamaño.
+
+### Sección Dibujo (`dibujo.js` + `curvas.js`)
+
+- `EditorDibujo` es un `<canvas>` 2D que tapa el visor 3D sólo en la sección Dibujo (`editor.activar()`).
+  Tiene las mismas coordenadas que el modelo (mm, con y hacia arriba).
+- Trabaja sobre **su propia copia** de los trazos y avisa con `alCambiar(trazos)` al terminar cada edición.
+  `main.js` lo guarda en `estado.dibujo` y lo registra en el historial sin debounce (`cambiar(..., { inmediato: true })`).
+  Al deshacer o rehacer, `moverHistorial()` vuelve a cargar los trazos con `editor.ponerTrazos(estado.dibujo)`.
+- Un trazo es `{ id, tipo, nombre, nodos: [{ x, y, ex, ey, sx, sy }], cerrado, oculto?, bloq? }`.
+  Los nodos son Bézier: el punto más sus tiradores de entrada y de salida. Un tirador igual al punto significa recto.
+  Las B-curvas guardan además `control: [{ x, y, fijo }]` y sus `nodos` se recalculan con `regenerar()`.
+- Los trazos dibujados **no se escalan** con `estado.ancho`. `construirModelo()` los recibe en `opciones.dibujo`,
+  ya muestreados a polilíneas en mm, y no cuentan para la escala ni el centrado del texto o SVG.
+- Al entrar a Dibujo con un SVG que trae líneas, `convertirSiHaceFalta()` las pasa al dibujo una sola vez por entrada,
+  para que deshacer no las vuelva a convertir. Lo hace `pasarSvgAlDibujo()`, que convierte cada tramo Bézier original (`segmentosDe()` en `geometria.js`) con
+  `modelo.escala` y activa `estado.svgTrazosAlDibujo`. Con eso, `construirModelo(..., { usarTrazos: false })` sigue
+  usando esas líneas para la escala pero ya no genera su neón.
+- Las letras del texto se muestran en Dibujo como trazos **provisorios**: `letrasDelTexto()` arma
+  `modelo.neonesTexto` con `polilineaANodos()` y `editor.ponerProvisorios()`. Se ven y se pueden tocar, pero no están en
+  `estado.dibujo`. Al tocar una, `editor.adoptar()` pasa todas al dibujo y `alAdoptar` vacía `estado.texto`, todo en
+  un mismo paso del historial. Las letras se entregan clonadas para que deshacer recupere las originales.
+- La imagen para calcar vive sólo en el editor: no está en `estado` ni en el historial.
 
 ### Persistencia
 

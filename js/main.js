@@ -5,6 +5,8 @@ import { Visor } from './escena.js';
 import { calcularUniones, previaUnion, distanciaASegmento } from './uniones.js';
 import { capasDeImpresion, resumenImpresion, generarStl, descargar, nombreArchivo } from './exportar.js';
 import { planificarCortes, capasDePieza } from './cortes.js';
+import { EditorDibujo, AYUDAS } from './dibujo.js';
+import { muestrear, segmentosANodos, subdividir, polilineaANodos } from './curvas.js';
 import { zipSync } from 'three/addons/libs/fflate.module.js';
 
 // La cama de la impresora se recuerda en este navegador (no es parte del diseño)
@@ -74,6 +76,9 @@ const estado = {
   diametroAnclaje: 5,
   anchoAnclaje: 14,
   anclajes: [],
+  // Dibujo a mano: trazos en mm del cartel (no se escalan con el ancho). Ver js/dibujo.js y js/curvas.js
+  dibujo: [],
+  svgTrazosAlDibujo: false,   // las líneas del SVG ya se pasaron al dibujo: no generan neón por su cuenta
 };
 
 // Cortes por tamaño de cama
@@ -152,9 +157,49 @@ const ui = {
   avisoAnchoAnclaje: $('aviso-ancho-anclaje'),
   resumenAnclajes: $('resumen-anclajes'),
   quitarAnclajes: $('btn-quitar-anclajes'),
+  lienzoDibujo: $('lienzo-dibujo'),
+  herramientas: $('herramientas'),
+  ayudaVisor: $('ayuda-visor'),
+  nombreHerramienta: $('nombre-herramienta'),
+  ayudaHerramienta: $('ayuda-herramienta'),
+  opcionesFigura: $('opciones-figura'),
+  radioEsquina: $('in-radio-esquina'),
+  lados: $('in-lados'),
+  zonaImagen: $('zona-imagen'),
+  inImagen: $('in-imagen'),
+  imagenNombre: $('imagen-nombre'),
+  controlesImagen: $('controles-imagen'),
+  opacidad: $('in-opacidad'),
+  outOpacidad: $('out-opacidad'),
+  anchoImagen: $('in-ancho-imagen'),
+  calibrar: $('calibrar'),
+  medidaReal: $('in-medida-real'),
+  btnCalibrar: $('btn-calibrar'),
+  fijarImagen: $('in-fijar-imagen'),
+  ocultarImagen: $('in-ocultar-imagen'),
+  quitarImagen: $('btn-quitar-imagen'),
+  resumenMedida: $('resumen-medida'),
+  grupoSvgDibujo: $('grupo-svg-dibujo'),
+  svgADibujo: $('btn-svg-a-dibujo'),
+  ayudaSvgDibujo: $('ayuda-svg-dibujo'),
+  listaTrazos: $('lista-trazos'),
+  resumenTrazos: $('resumen-trazos'),
+  borrarTrazos: $('btn-borrar-trazos'),
+  densidadNodos: $('in-densidad-nodos'),
+  masNodos: $('btn-mas-nodos'),
 };
 
 const visor = new Visor($('lienzo'));
+const editor = new EditorDibujo(ui.lienzoDibujo, {
+  alCambiar: trazos => cambiar({ dibujo: trazos }, { repintar: false, inmediato: true }),
+  alActualizar: () => pintarDibujo(),
+  // Se tocó una letra del texto en Dibujo: el texto pasa al dibujo (lo agrega el editor en el mismo
+  // paso del historial) y deja de generarse desde la tipografía
+  alAdoptar: () => {
+    estado.texto = '';
+    ui.texto.value = '';
+  },
+});
 
 // ---------- Estado → controles ----------
 function pintarControles() {
@@ -226,7 +271,97 @@ function pintarControles() {
   const na = estado.anclajes.length;
   ui.resumenAnclajes.textContent = na ? `${na} orejita${na === 1 ? '' : 's'}` : 'Sin orejitas';
   ui.quitarAnclajes.disabled = !na;
+  pintarDibujo();
 }
+
+// ---------- Panel Dibujo ----------
+const NOMBRES_HERRAMIENTA = {
+  objeto: 'Selección', forma: 'Forma', bspline: 'B-curva', pluma: 'Pluma', linea: 'Línea', rect: 'Rectángulo',
+  circulo: 'Círculo', poligono: 'Polígono', medir: 'Medir', imagen: 'Imagen', mano: 'Mano',
+};
+const escapar = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function pintarDibujo() {
+  const h = editor.herramienta;
+  for (const b of ui.herramientas.querySelectorAll('[data-h]')) b.setAttribute('aria-pressed', String(b.dataset.h === h));
+  ui.nombreHerramienta.textContent = `Herramienta: ${NOMBRES_HERRAMIENTA[h]}`;
+  ui.ayudaHerramienta.textContent = AYUDAS[h];
+  ui.opcionesFigura.hidden = !['rect', 'poligono'].includes(h);
+
+  // Imagen para calcar
+  const im = editor.imagen;
+  ui.controlesImagen.hidden = !im;
+  ui.imagenNombre.textContent = im ? im.nombre : 'Foto o logo (PNG, JPG, SVG…) para dibujar encima';
+  if (im) {
+    ui.opacidad.value = im.opacidad;
+    ui.outOpacidad.textContent = `${Math.round(im.opacidad * 100)} %`;
+    if (document.activeElement !== ui.anchoImagen) ui.anchoImagen.value = Math.round(im.w * 10) / 10;
+    ui.fijarImagen.checked = im.fija;
+    ui.ocultarImagen.checked = im.oculta;
+    ui.btnCalibrar.disabled = !editor.medida;
+  }
+
+  // Última medida
+  const largo = editor.largoMedida;
+  ui.resumenMedida.hidden = !editor.medida;
+  ui.resumenMedida.innerHTML = editor.medida ? `<span>Medida: <b>${mm(largo)} mm</b></span>` : '';
+
+  // Líneas del SVG → dibujo
+  const lineasSvg = actual?.modelo?.neonesSvg?.length ?? 0;
+  // Letras del texto (provisorias hasta que se tocan)
+  const ayudaTexto = $('ayuda-texto-dibujo');
+  ayudaTexto.hidden = !editor.provisorios.length;
+  ayudaTexto.textContent = 'Las letras del texto también se editan acá: al tocar una, el texto pasa al dibujo '
+    + 'y el cuadro de texto del Diseño queda vacío (Ctrl+Z lo vuelve atrás).'
+    + (estado.modo === 'simple' ? ' Ojo: en Contorno simple, al pasar al dibujo la ranura deja de tener la forma de la letra y queda un canal por el eje.' : '');
+  ui.grupoSvgDibujo.hidden = estado.origen !== 'svg' || (!lineasSvg && !estado.svgTrazosAlDibujo);
+  ui.svgADibujo.hidden = estado.svgTrazosAlDibujo;
+  ui.ayudaSvgDibujo.textContent = estado.svgTrazosAlDibujo
+    ? 'Las líneas del SVG ya están en el dibujo y se editan como cualquier trazo. Si cambiás el ancho del cartel, no se escalan.'
+    : `El SVG trae ${lineasSvg} línea${lineasSvg === 1 ? '' : 's'} de neón. Pasarlas al dibujo permite retocarlas nodo por nodo.`;
+
+  // Lista de trazos (el último dibujado arriba, como capas)
+  const trazos = editor.trazos.filter(t => t !== editor.enCurso);
+  ui.listaTrazos.innerHTML = trazos.length
+    ? [...trazos].reverse().map(t => `
+      <li data-id="${t.id}" class="${editor.seleccion.has(t.id) ? 'elegido' : ''} ${t.oculto ? 'oculto' : ''}">
+        <button class="nombre-trazo" data-accion="elegir" title="Elegir (Mayús: sumar)">${escapar(t.nombre)}<small>${t.cerrado ? 'cerrado' : 'abierto'}</small></button>
+        <button data-accion="oculto" aria-pressed="${!t.oculto}" title="${t.oculto ? 'Mostrar' : 'Ocultar'}" aria-label="${t.oculto ? 'Mostrar' : 'Ocultar'}">${t.oculto ? '◌' : '●'}</button>
+        <button data-accion="bloq" aria-pressed="${!!t.bloq}" title="${t.bloq ? 'Desbloquear' : 'Bloquear'}" aria-label="${t.bloq ? 'Desbloquear' : 'Bloquear'}">${t.bloq ? '🔒' : '🔓'}</button>
+        <button data-accion="quitar" title="Borrar" aria-label="Borrar">✕</button>
+      </li>`).join('')
+    : '<li class="lista-vacia">Todavía no hay trazos dibujados.</li>';
+  const ocultos = trazos.filter(t => t.oculto).length;
+  ui.resumenTrazos.textContent = trazos.length
+    ? `${trazos.length} trazo${trazos.length === 1 ? '' : 's'}${ocultos ? ` · ${ocultos} oculto${ocultos === 1 ? '' : 's'} (no se imprime${ocultos === 1 ? '' : 'n'})` : ''}`
+    : '';
+  ui.borrarTrazos.disabled = !trazos.length;
+  // Agregar nodos: sólo a trazos Bézier elegidos (las B-curvas se editan con sus puntos de control)
+  ui.masNodos.disabled = !editor.elegidos().some(t => !t.control) || !Number(ui.densidadNodos.value);
+}
+
+// El recorrido del neón del texto como trazos editables, para mostrarlos en Dibujo (provisorios:
+// pasan al dibujo cuando se tocan). Se calculan una vez por modelo y sólo si el modelo es el del
+// estado actual (una regeneración vieja no debe resucitar un texto ya pasado al dibujo).
+const cacheLetras = { modelo: null, lista: [] };
+function letrasDelTexto(modelo) {
+  if (estado.origen !== 'texto' || !estado.texto.trim() || !modelo?.neonesTexto?.length
+      || cacheModelo.clave !== claveDiseno()) return [];
+  if (cacheLetras.modelo !== modelo) {
+    cacheLetras.modelo = modelo;
+    cacheLetras.lista = modelo.neonesTexto
+      .map((n, i) => EditorDibujo.crear('texto', `Letra ${i + 1}`, { nodos: polilineaANodos(n.puntos, n.cerrado), cerrado: n.cerrado }))
+      .filter(t => t.nodos.length > 1);
+  }
+  // Una copia: al adoptarlas el editor las modifica, y deshacer tiene que volver a las originales
+  return structuredClone(cacheLetras.lista);
+}
+
+// Trazos del dibujo como recorridos de neón (los ocultos no cuentan)
+const recorridosDibujo = () => estado.dibujo
+  .filter(t => !t.oculto)
+  .map(t => ({ puntos: muestrear(t, 0.5), cerrado: !!t.cerrado && (t.nodos?.length ?? 0) > 2 }))
+  .filter(t => t.puntos.length > 1);
 
 // Centros de los orificios en mm y sus formas (círculos que atraviesan todo el canal)
 // Se vuelven a pegar al centro del canal más cercano del modelo actual, así siguen unidos
@@ -310,7 +445,8 @@ const cacheModelo = { clave: null, modelo: null };
 // Sólo estos campos cambian la geometría del canal; el resto (uniones, color) la reutiliza
 const claveDiseno = () => JSON.stringify([estado.origen, estado.texto, estado.fuente, estado.alineacion,
   estado.interlineado, estado.modo, estado.cortar, estado.ancho, estado.anchoCanal, estado.pared,
-  estado.origen === 'svg' ? estado.svg : null]);
+  estado.origen === 'svg' ? estado.svg : null, estado.svgTrazosAlDibujo,
+  estado.dibujo.filter(t => !t.oculto).map(t => [t.nodos, t.cerrado])]);
 
 function avisar(msg) {
   ui.aviso.hidden = !msg;
@@ -331,13 +467,18 @@ async function regenerar() {
     } else if (estado.svg) {
       ({ grupos, trazos } = svgADiseno(estado.svg));
     }
+    const dibujo = recorridosDibujo();
 
-    if (!grupos.length && !trazos.length) {
+    if (!grupos.length && !trazos.length && !dibujo.length) {
       visor.actualizar(null, {});
       actual = null;
+      editor.ponerModelo(null);
+      editor.ponerProvisorios([]);
       pintarResumenUniones();
+      pintarDibujo();
       ui.medidas.hidden = true;
-      avisar(estado.origen === 'texto' ? 'Escribí un texto para empezar' : 'Subí un SVG para empezar');
+      avisar(seccion === 'dibujo' ? ''
+        : estado.origen === 'texto' ? 'Escribí un texto o dibujá en la sección Dibujo para empezar' : 'Subí un SVG para empezar');
       return;
     }
 
@@ -350,6 +491,8 @@ async function regenerar() {
         anchoNeon: estado.anchoCanal,
         pared: estado.pared,
         trazos,
+        usarTrazos: !estado.svgTrazosAlDibujo,
+        dibujo,
       });
       cacheModelo.clave = clave;
     }
@@ -364,6 +507,8 @@ async function regenerar() {
     });
     if (id !== generacion) return;
     actual = { modelo, uniones };
+    editor.ponerModelo(modelo);
+    editor.ponerProvisorios(letrasDelTexto(modelo));
 
     // Reencuadrar sólo si el tamaño del cartel cambió bastante
     const ajustarCamara = !ultimoEncuadre
@@ -375,7 +520,7 @@ async function regenerar() {
     // que necesitan respuesta inmediata). En Cortes el plan se calcula ya; en el resto se espera a que
     // el diseño quede quieto, porque en carteles grandes tarda más de un segundo.
     let plan = null;
-    if (estado.cortarCama && !['uniones', 'orificios', 'anclajes'].includes(seccion)) {
+    if (estado.cortarCama && !['dibujo', 'uniones', 'orificios', 'anclajes'].includes(seccion)) {
       if (seccion === 'cortes' || seccion === 'exportar' || planVigente()) plan = planActual();
       else programarPlan(id);
     }
@@ -419,13 +564,14 @@ async function regenerar() {
       if (seccion === 'orificios') visor.marcarOrificios(centrosOrificios(modelo), estado.diametroOrificio, estado.piso + estado.alturaCanal);
     }
     pintarResumenUniones();
+    if (seccion === 'dibujo') { convertirSiHaceFalta(); pintarDibujo(); }
     if (seccion === 'cortes') pintarCortes();
     if (seccion === 'exportar') pintarExportar();
     const cm = mm => (mm / 10).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const tam = visor.tamanoImpreso ?? modelo;   // incluye orejitas y encastres
     ui.medidas.textContent = `${cm(tam.ancho)} × ${cm(tam.alto)} cm`;
     ui.medidas.hidden = false;
-    avisar(modelo.neones.length ? '' : 'No se pudo trazar el neón con este diseño');
+    avisar(modelo.neones.length || seccion === 'dibujo' ? '' : 'No se pudo trazar el neón con este diseño');
   } catch (e) {
     console.error(e);
     if (id === generacion) avisar(`Error: ${e.message}`);
@@ -441,9 +587,11 @@ function programarRegeneracion(inmediato = false) {
 // ---------- Historial (deshacer / rehacer) ----------
 const historial = { pasado: [], futuro: [], ultimo: JSON.stringify(estado), temporizador: null };
 
-function registrarCambio() {
+// Los cambios seguidos (un slider que se arrastra) se juntan en un solo paso; `inmediato` registra
+// ya, para que cada edición del dibujo se deshaga por separado
+function registrarCambio(inmediato = false) {
   clearTimeout(historial.temporizador);
-  historial.temporizador = setTimeout(() => {
+  const registrar = () => {
     const actual = JSON.stringify(estado);
     if (actual === historial.ultimo) return;
     historial.pasado.push(historial.ultimo);
@@ -451,7 +599,9 @@ function registrarCambio() {
     historial.futuro = [];
     historial.ultimo = actual;
     pintarHistorial();
-  }, 400);
+  };
+  if (inmediato) registrar();
+  else historial.temporizador = setTimeout(registrar, 400);
 }
 
 function moverHistorial(direccion) {
@@ -466,6 +616,7 @@ function moverHistorial(direccion) {
   hacia.push(historial.ultimo);
   historial.ultimo = desde.pop();
   Object.assign(estado, JSON.parse(historial.ultimo));
+  editor.ponerTrazos(estado.dibujo);
   pintarControles();
   pintarHistorial();
   programarRegeneracion(true);
@@ -476,11 +627,11 @@ function pintarHistorial() {
   ui.rehacer.disabled = !historial.futuro.length;
 }
 
-function cambiar(parcial, { repintar = true } = {}) {
+function cambiar(parcial, { repintar = true, inmediato = false } = {}) {
   Object.assign(estado, parcial);
   if (repintar) pintarControles();
   programarRegeneracion();
-  registrarCambio();
+  registrarCambio(inmediato);
 }
 
 // ---------- Eventos ----------
@@ -668,14 +819,110 @@ ui.separadas.addEventListener('change', () => {
 });
 
 // Navegación entre secciones
+const AYUDA_VISOR_3D = 'Izq: rotar · Der: mover · Rueda: zoom';
+const AYUDA_VISOR_2D = 'Rueda: zoom · Der., rueda apretada o espacio: mover la vista';
 for (const b of document.querySelectorAll('.seccion[data-seccion]')) {
   b.addEventListener('click', () => {
     seccion = b.dataset.seccion;
     for (const o of document.querySelectorAll('.seccion[data-seccion]')) o.classList.toggle('activa', o === b);
     for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== `panel-${seccion}`;
+    // Dibujo es una vista 2D desde arriba; el resto de las secciones usan el visor 3D
+    const enDibujo = seccion === 'dibujo';
+    editor.activar(enDibujo);
+    ui.herramientas.hidden = !enDibujo;
+    $('lienzo').style.visibility = enDibujo ? 'hidden' : '';
+    ui.ayudaVisor.textContent = enDibujo ? AYUDA_VISOR_2D : AYUDA_VISOR_3D;
+    if (!enDibujo) ultimoEncuadre = null;   // al volver al 3D, encuadrar lo que se haya dibujado
+    conversionPendiente = enDibujo && estado.origen === 'svg' && !estado.svgTrazosAlDibujo;
+    convertirSiHaceFalta();
     limpiarHover();
+    pintarDibujo();
     programarRegeneracion(true);   // Cortes muestra las piezas; el resto, el cartel entero
   });
+}
+
+// ---------- Dibujo ----------
+for (const b of ui.herramientas.querySelectorAll('[data-h]')) {
+  b.addEventListener('click', () => editor.ponerHerramienta(b.dataset.h));
+}
+ui.radioEsquina.addEventListener('input', () => { editor.opciones.radio = Math.max(0, Number(ui.radioEsquina.value) || 0); });
+ui.lados.addEventListener('input', () => { editor.opciones.lados = Math.min(24, Math.max(3, Math.round(Number(ui.lados.value) || 6))); });
+
+async function leerImagen(archivo) {
+  if (!archivo) return;
+  try {
+    await editor.cargarImagen(archivo);
+  } catch (e) {
+    ui.imagenNombre.textContent = e.message;
+  }
+}
+ui.inImagen.addEventListener('change', () => { leerImagen(ui.inImagen.files[0]); ui.inImagen.value = ''; });
+ui.zonaImagen.addEventListener('dragover', e => { e.preventDefault(); ui.zonaImagen.classList.add('encima'); });
+ui.zonaImagen.addEventListener('dragleave', () => ui.zonaImagen.classList.remove('encima'));
+ui.zonaImagen.addEventListener('drop', e => {
+  e.preventDefault();
+  ui.zonaImagen.classList.remove('encima');
+  leerImagen(e.dataTransfer.files[0]);
+});
+// También se puede soltar la imagen directamente sobre el lienzo
+ui.lienzoDibujo.addEventListener('dragover', e => e.preventDefault());
+ui.lienzoDibujo.addEventListener('drop', e => { e.preventDefault(); leerImagen(e.dataTransfer.files[0]); });
+
+ui.opacidad.addEventListener('input', () => editor.cambiarImagen({ opacidad: Number(ui.opacidad.value) }));
+ui.anchoImagen.addEventListener('change', () => editor.anchoImagen(Number(ui.anchoImagen.value)));
+ui.fijarImagen.addEventListener('change', () => editor.cambiarImagen({ fija: ui.fijarImagen.checked }));
+ui.ocultarImagen.addEventListener('change', () => editor.cambiarImagen({ oculta: ui.ocultarImagen.checked }));
+ui.quitarImagen.addEventListener('click', () => editor.quitarImagen());
+ui.btnCalibrar.addEventListener('click', () => {
+  if (editor.calibrar(Number(ui.medidaReal.value))) ui.medidaReal.value = '';
+});
+ui.medidaReal.addEventListener('keydown', e => { if (e.key === 'Enter') ui.btnCalibrar.click(); });
+
+// Lista de trazos: elegir, ocultar, bloquear y borrar
+ui.listaTrazos.addEventListener('click', e => {
+  const b = e.target.closest('button[data-accion]');
+  const id = b?.closest('li[data-id]')?.dataset.id;
+  if (!id) return;
+  const accion = b.dataset.accion;
+  if (accion === 'elegir') editor.elegir(id, e.shiftKey);
+  else if (accion === 'quitar') editor.quitar(id);
+  else editor.alternar(id, accion);
+});
+ui.borrarTrazos.addEventListener('click', () => editor.quitarTodos());
+ui.masNodos.addEventListener('click', () => editor.masNodos(Number(ui.densidadNodos.value)));
+ui.densidadNodos.addEventListener('change', pintarDibujo);
+
+// Las líneas del SVG pasan a ser trazos editables, con sus nodos originales y ya en mm
+// (con la escala actual del cartel). Devuelve si pudo hacerlo.
+function pasarSvgAlDibujo() {
+  if (estado.origen !== 'svg' || estado.svgTrazosAlDibujo || !estado.svg) return false;
+  // El modelo tiene que ser el del SVG actual (si no, la escala sería la de otro diseño)
+  if (!actual?.modelo?.neonesSvg?.length || cacheModelo.clave !== claveDiseno()) return false;
+  const { s, cx, cy } = actual.modelo.escala;
+  const aMm = ([x, y]) => [(x - cx) * s, (y - cy) * s];
+  const paso = Number(ui.densidadNodos.value);
+  const nuevos = svgADiseno(estado.svg).trazos.map((t, i) => subdividir(EditorDibujo.crear('svg', `Línea del SVG ${i + 1}`, {
+    nodos: segmentosANodos(t.segmentos, t.cerrado, aMm), cerrado: t.cerrado,
+  }), paso)).filter(t => t.nodos.length > 1);
+  if (!nuevos.length) return false;
+  // Las líneas del SVG dejan de generar neón por su cuenta; ahora lo generan los trazos del dibujo
+  estado.svgTrazosAlDibujo = true;
+  editor.agregar(nuevos);
+  editor.ponerHerramienta('forma');
+  // Sin nada elegido se ven sólo los nodos; los tiradores aparecen en el trazo que se toque
+  editor.seleccion.clear();
+  editor.actualizar();
+  editor.encuadrar();
+  return true;
+}
+ui.svgADibujo.addEventListener('click', pasarSvgAlDibujo);
+
+// Al entrar a Dibujo con un SVG recién cargado, sus líneas quedan listas para editar nodo por nodo.
+// Se intenta una sola vez por entrada (al entrar o cuando termina de generarse el modelo), así
+// deshacer la conversión no la vuelve a hacer sola.
+let conversionPendiente = false;
+function convertirSiHaceFalta() {
+  if (conversionPendiente && seccion === 'dibujo' && pasarSvgAlDibujo()) conversionPendiente = false;
 }
 
 // ---------- Edición de uniones con el mouse ----------
@@ -837,7 +1084,7 @@ async function leerSvg(archivo) {
   if (!archivo) return;
   const texto = await archivo.text();
   ultimoEncuadre = null;
-  cambiar({ svg: texto, svgNombre: archivo.name, origen: 'svg' });
+  cambiar({ svg: texto, svgNombre: archivo.name, origen: 'svg', svgTrazosAlDibujo: false });
 }
 ui.inSvg.addEventListener('change', () => leerSvg(ui.inSvg.files[0]));
 ui.zonaSvg.addEventListener('dragover', e => { e.preventDefault(); ui.zonaSvg.classList.add('encima'); });
@@ -862,9 +1109,17 @@ $('btn-cotas').addEventListener('click', e => {
   e.currentTarget.title = visible ? 'Ocultar medidas' : 'Mostrar medidas';
   visor.mostrarCotas(visible);
 });
-$('btn-encuadrar').addEventListener('click', () => visor.encuadrar());
+$('btn-encuadrar').addEventListener('click', () => (seccion === 'dibujo' ? editor.encuadrar() : visor.encuadrar()));
+
+// En la sección Dibujo, el teclado es del editor (salvo que se esté escribiendo en un campo)
+const escribiendo = e => e.target.closest?.('input, textarea, select, [contenteditable]');
+document.addEventListener('keyup', e => { if (seccion === 'dibujo' && !escribiendo(e)) editor.tecla(e); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') cerrarFuentes();
+  if (seccion === 'dibujo' && !escribiendo(e) && !((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) && editor.tecla(e)) {
+    e.preventDefault();
+    return;
+  }
   if (!(e.ctrlKey || e.metaKey) || e.target === ui.texto) return;   // en el textarea, Ctrl+Z es el del navegador
   const k = e.key.toLowerCase();
   if (k === 'z' && !e.shiftKey) { e.preventDefault(); moverHistorial('atras'); }

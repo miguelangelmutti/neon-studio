@@ -37,7 +37,7 @@ Cerrar la ventana negra del servidor o apretar `Ctrl + C` en ella.
 | Zona | Qué tiene |
 |---|---|
 | **Barra superior** | ↶ Deshacer (`Ctrl+Z`) · ↷ Rehacer (`Ctrl+Y`) · 💡 mostrar/ocultar el neón · 📏 mostrar/ocultar las medidas · ⌖ centrar la vista |
-| **Columna izquierda** | Las secciones: Diseño, Canal, Uniones, Orificios, Anclajes, Cortes y Exportar |
+| **Columna izquierda** | Las secciones: Diseño, Dibujo, Canal, Uniones, Orificios, Anclajes, Cortes y Exportar |
 | **Panel** | Los controles de la sección elegida |
 | **Visor 3D** | El modelo. Arriba a la izquierda, ancho × alto total en cm. Sobre el piso, las cotas de ancho y alto |
 
@@ -103,6 +103,63 @@ Qué se escribe o dibuja.
 - El modelo se regenera a medida que escribís o movés un control.
 - Si el cartel no entra en la cama y está activado el corte (ver Cortes), después de dejar de tocar
   (≈0,4 s) aparecen las **juntas de los encastres en azul**. En carteles muy grandes ese cálculo puede tardar 1–2 segundos.
+
+### ✐ Dibujo
+El recorrido del neón dibujado a mano, visto desde arriba y **en milímetros reales**. Cada trazo es la línea por donde
+va el neón, y el canal se arma alrededor igual que con los trazos de un SVG.
+
+- **Se suma al Diseño:** lo dibujado se agrega al texto o al SVG. Para un cartel sólo dibujado, dejá el texto vacío.
+  El **ancho del cartel** escala el texto y el SVG, **no** lo dibujado, que ya está en su medida.
+- **De fondo** se ve el canal del modelo actual en gris, con el neón en rosa. Así se ve el ancho real de cada trazo
+  y si se pisa con otro.
+- **Herramientas** (barra a la izquierda del lienzo, entre paréntesis el atajo):
+  - **Selección (A):** click elige un trazo (`Mayús` suma) y arrastrar lo mueve. Arrastrar en vacío hace un marco.
+    Las esquinas de la caja cambian el tamaño y el círculo de arriba lo gira (`Mayús`: de a 15°).
+    Las flechas lo corren 1 mm (`Mayús`: 10 mm). `Ctrl+A` elige todo.
+  - **Forma (F):** muestra los nodos de todos los trazos.
+    - Se arrastra cualquier nodo directamente. Al tocarlo, su trazo queda elegido y aparecen sus tiradores,
+      que también se arrastran. `Alt` mientras se arrastra un tirador lo mueve sin el opuesto.
+    - Doble click en un nodo lo quita y en la línea agrega uno.
+    - `V`+click (o `Alt`+click) alterna entre punto fijo (con esquina, en naranja) y suave.
+  - **B-curva (B):** cada click pone un punto de control y la curva pasa suave entre ellos.
+    Es la forma más rápida de calcar una letra manuscrita.
+    - `V`+click (o `Alt`+click) pone un punto fijo, con esquina.
+    - Doble click o `Enter` termina, y un click en el primer punto cierra el trazo.
+    - `Retroceso` quita el último punto y `Esc` cancela.
+  - **Pluma (P):** curvas Bézier. Click pone un nodo recto; arrastrar al ponerlo lo hace curvo.
+  - **Línea (L), Rectángulo (R), Círculo (C) y Polígono (G):** se arrastran de esquina a esquina, con `Mayús` proporcional.
+    El radio de las esquinas del rectángulo y los lados del polígono se eligen en el panel antes de dibujar.
+  - **Medir (M):** se arrastra de un punto a otro. La medida queda en pantalla y en el panel.
+  - **Imagen (I):** mueve la imagen de fondo, y sus esquinas la escalan.
+  - **Mano (H):** mueve la vista. También sirven el botón derecho, la rueda apretada o la barra espaciadora.
+    La rueda acerca y aleja hacia el cursor, y ⌖ en la barra superior encuadra todo.
+- **Imagen para calcar:** elegí o soltá una foto o un logo (también sobre el lienzo). Entra con el ancho del cartel actual.
+  - **Tamaño real:** medí con *Medir* algo cuya medida conozcas, escribí cuánto mide de verdad y apretá
+    *Escalar imagen*. También se puede escribir el ancho de la imagen en mm.
+  - **Opacidad, Fijar** (para no moverla sin querer), **Ocultar** y **Quitar**.
+  - La imagen no se imprime ni entra en el historial, y se pierde al recargar la página.
+- **Las letras del texto también se editan acá:** en Dibujo se ve el recorrido del neón de cada letra con sus nodos.
+  - Mientras no las toques, siguen siendo texto: si cambiás el texto, la tipografía o el modo en Diseño, se actualizan.
+  - Al tocar una letra (agarrar un nodo, elegirla o moverla), **todo el texto pasa al dibujo** como trazos
+    («Letra 1», «Letra 2»…) y el cuadro de texto del Diseño queda vacío. `Ctrl+Z` lo vuelve atrás.
+  - Pasan los recorridos tal como los calcula el modo elegido: el borde en Contorno doble y el eje en Centro.
+    En **Contorno simple** la ranura deja de tener la forma de la letra y queda un canal centrado sobre el eje.
+- **Las líneas de un SVG se editan acá:** al entrar a Dibujo con un SVG cargado en Diseño, sus trazos sin relleno
+  pasan solos a ser trazos del dibujo, con sus nodos originales, y queda activa la herramienta Forma.
+  - Desde ahí las líneas ya no se escalan con el ancho del cartel.
+  - Si deshacés ese paso, las líneas vuelven a ser del SVG. El botón *Pasar las líneas del SVG al dibujo* las convierte otra vez.
+  - Las formas con relleno del SVG no se convierten: siguen tratándose como letras.
+  - **Nodos en las curvas** (en el panel, sobre la lista de trazos): por defecto, las curvas se pasan con un nodo
+    cada 10 mm, para tener de dónde agarrar. Las rectas quedan sólo con sus extremos y la forma no cambia.
+    También se puede elegir 20 mm, 5 mm o *Sólo los del archivo*.
+  - **Agregar a lo elegido** suma nodos con esa densidad a los trazos elegidos, sin cambiar su forma.
+    Sirve para cualquier trazo hecho con Pluma o figura, pero no para las B-curvas.
+- **Trazos:** la lista de lo dibujado.
+  - Un click elige el trazo (`Mayús` suma) y ✕ lo borra.
+  - ● oculta o muestra el trazo. Un trazo oculto **no se imprime**.
+  - 🔒 lo bloquea: se ve, pero no se puede elegir ni mover.
+- Cada trazo terminado o retocado es un paso de **deshacer/rehacer**.
+- Igual que con los SVG, se descartan los trazos más cortos que el ancho del neón y los lazos cerrados muy chicos.
 
 ### ▭ Canal
 El perfil en U, con un corte transversal dibujado a escala.
